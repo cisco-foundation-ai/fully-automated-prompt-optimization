@@ -338,6 +338,25 @@ def reply_text(path):
     return text
 
 
+def cut_off(text):
+    """Whether JSON text stops before its last string, array or object closes (cut off by max tokens)."""
+    depth, in_string, escaped = 0, False, False
+    for c in text:
+        if escaped:
+            escaped = False
+        elif in_string and c == "\\":
+            escaped = True
+        elif in_string:
+            in_string = c != '"'
+        elif c == '"':
+            in_string = True
+        elif c in "[{":
+            depth += 1
+        elif c in "]}":
+            depth -= 1
+    return in_string or depth > 0
+
+
 def smoke_check(args):
     """Check a test reply: the model call worked, the JSON is complete, and the schema is the current one."""
     _, _, schema, key, _ = ROLES[args.role]
@@ -349,17 +368,20 @@ def smoke_check(args):
         body = body.split("\n", 1)[1].rsplit("```", 1)[0]
     try:
         data = back_in_strings(json.loads(body))
-    except ValueError as e:
-        if getattr(e, "pos", 0) >= len(body.rstrip()) - 2:
+    except ValueError:
+        if cut_off(body):
             sys.exit(
                 f"FAILED: the reply stops mid-way ({len(text):,} characters, ending {text[-60:]!r}): it "
                 "was cut off. "
                 "Raise the connection's max tokens."
             )
-        sys.exit(
-            f"FAILED: not valid JSON ({e}). Ask the agent again; if it keeps happening, the prompt or "
-            "model may not suit it."
-        )
+        try:
+            json.loads(body)
+        except ValueError as e:
+            sys.exit(
+                f"FAILED: not valid JSON ({e}). Ask the agent again; if it keeps happening, the prompt or "
+                "model may not suit it."
+            )
     problems = []
     if data.get("schema") != schema:
         problems.append(

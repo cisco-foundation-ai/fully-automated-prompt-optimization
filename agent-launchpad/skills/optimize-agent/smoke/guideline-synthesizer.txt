@@ -1,0 +1,91 @@
+<agent_profile>
+Classifies a software name into one of eight security-concern labels. No tools.
+</agent_profile>
+<observations>
+{
+ "schema": "observations-v3",
+ "episodes": [
+  {
+   "episode_id": "smoke-1",
+   "summary": "The agent classified a software name as a general utility. The requester corrected it to the endpoint-client category, and the agent acknowledged the correction.",
+   "target_agent": "SoftwareCategorizer, explicitly identified in the supplied target-agent description and agent-labeled messages.",
+   "signals": [
+    {
+     "id": "S1",
+     "who": "requester",
+     "type": "correction",
+     "what": "The requester replaced the general-utility label with the endpoint-client category.",
+     "strength": "explicit",
+     "quote": "Wrong. The correct category is user_endpoint_clients."
+    }
+   ],
+   "lessons": [
+    {
+     "id": "smoke-1:L1",
+     "type": "failure",
+     "title": "Classify recognized browsers as endpoint clients",
+     "decision": "Whether to assign a general-utility label to a named browser.",
+     "what_the_agent_did": "Returned the general-utility category.",
+     "what_the_agent_knew": "Only the software name and category list were supplied before classification.",
+     "knowable": "partly",
+     "what_happened": "The requester corrected the label to endpoint clients, and the agent accepted it.",
+     "signals": [
+      "S1"
+     ],
+     "strength": "explicit",
+     "other_explanations": [
+      "The record does not show whether the agent initially failed to recognize the browser or misunderstood the endpoint-client category.",
+      "The agent identified the software as a browser only after receiving the correction."
+     ],
+     "lesson": "When classifying a recognized browser, the agent used the general-utility label, which the requester corrected. Better: map recognized browser names to the endpoint-client category rather than the generic utility category.",
+     "applies_when": [
+      "The supplied software name is recognized as a web browser."
+     ],
+     "not_when": [
+      "The software is a browser-related utility rather than a browser client."
+     ],
+     "cause": "incorrect endpoint-client mapping",
+     "instruction_link": "unclear",
+     "instruction_note": "The instructions list the endpoint-client and general-utility categories without defining their boundary.",
+     "fix_type": "knowledge",
+     "impact": "low",
+     "confidence": 0.94,
+     "evidence": [
+      {
+       "role": "context",
+       "source": "episode",
+       "where": "turn 1, user",
+       "quote": "Vivaldi"
+      },
+      {
+       "role": "agent_action",
+       "source": "episode",
+       "where": "turn 1, agent",
+       "quote": "general_utility_other"
+      },
+      {
+       "role": "outcome",
+       "source": "episode",
+       "where": "turn 2, user",
+       "quote": "Wrong. The correct category is user_endpoint_clients."
+      }
+     ]
+    }
+   ],
+   "facts": [
+    {
+     "id": "3580fd11b4124aa4ad2779a7d1486c06n:F1",
+     "fact": "The requester specified user_endpoint_clients for Vivaldi.",
+     "said_by": "requester",
+     "lasting": "stable",
+     "quote": "Wrong. The correct category is user_endpoint_clients."
+    }
+   ],
+   "notes": [
+    "The agent's post-correction explanation supports the intended category boundary but is not evidence of its initial reasoning."
+   ]
+  }
+ ],
+ "not_analyzed": []
+}
+</observations>
