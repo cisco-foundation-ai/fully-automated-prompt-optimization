@@ -1,0 +1,18 @@
+{
+  "name": "cisco-foundation-ai",
+  "owner": {
+    "name": "Cisco Foundation AI"
+  },
+  "metadata": {
+    "description": "Claude Code plugins from Cisco Foundation AI"
+  },
+  "plugins": [
+    {
+      "name": "optimize-agent",
+      "source": "./agent-launchpad",
+      "description": "Improve a Splunk Agent Launchpad agent from its own history: four Launchpad agents turn its past runs into evidence-backed edits to its prompt and skills, tested on past cases before you approve them.",
+      "category": "productivity",
+      "keywords": ["splunk", "agent-launchpad", "agent-optimization", "prompt-optimization"]
+    }
+  ]
+}

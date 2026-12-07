@@ -1,0 +1,12 @@
+{
+  "name": "optimize-agent",
+  "version": "0.1.0",
+  "description": "Improve a Splunk Agent Launchpad agent from its own history with Cisco Foundation AI's Fully automated flow optimization, adapted to Launchpad.",
+  "author": {
+    "name": "Cisco Foundation AI"
+  },
+  "homepage": "https://github.com/cisco-foundation-ai/fully-automated-prompt-optimization/tree/main/agent-launchpad",
+  "repository": "https://github.com/cisco-foundation-ai/fully-automated-prompt-optimization",
+  "license": "Apache-2.0",
+  "keywords": ["splunk", "agent-launchpad", "agent-optimization"]
+}

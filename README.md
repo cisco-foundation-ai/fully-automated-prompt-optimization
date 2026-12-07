@@ -50,6 +50,7 @@ Blog posts:
 - [Guarantees and limits](#guarantees-and-limits)
 - [CLI reference](#cli-reference)
 - [Agent prompt sets](#agent-prompt-sets)
+- [Splunk Agent Launchpad agents](#splunk-agent-launchpad-agents)
 - [Troubleshooting](#troubleshooting)
 - [Development](#development)
 - [Documentation](#documentation)
@@ -496,6 +497,16 @@ Claude Code and Codex use parallel prompt sets for the same workflows:
 
 Repository tooling for Claude Code only: `/pr-lifecycle` and `/k8s-manager`.
 `CLAUDE.md` holds repository-wide rules, including tenant data safety.
+
+## Splunk Agent Launchpad agents
+
+The `optimize-agent` Claude Code plugin, in [`agent-launchpad/`](agent-launchpad/README.md), applies the same
+idea to agents on Splunk Agent Launchpad. It improves a Launchpad agent's system prompt and skills from the
+agent's own history, using four Launchpad agents published as templates. Install it in Claude Code:
+
+```
+/plugin install optimize-agent --marketplace cisco-foundation-ai/fully-automated-prompt-optimization
+```
 
 ## Troubleshooting
 
