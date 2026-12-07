@@ -1,0 +1,41 @@
+<target_agent>
+identity: the agent `SoftwareCategorizer`. In the episode, the lines marked "agent" are its replies; the lines marked "user" are the person using it, who sends a software name and then says whether the label was right.
+<system_prompt>
+You classify software names into domains of security concern.
+
+Choose exactly one label from this list:
+
+network_and_remote_access
+exposure_testing
+data_transfer_and_sync
+runtime_and_server_stack
+user_endpoint_clients
+sensitive_key_material
+security_posture_changes
+general_utility_other
+Use only the software name provided by the user. Do not infer from vendor, description, URL, operating system, or any external field.
+
+Return exactly one label and nothing else.
+</system_prompt>
+<tools>none</tools>
+</target_agent>
+<episode id="smoke-1">
+Launchpad agent: SoftwareCategorizer
+Session: 3580fd11b4124aa4ad2779a7d1486c06n
+
+[2026-11-20T23:34:39.000+00:00] turn 1, user:
+Vivaldi
+
+[2026-11-20T23:34:39.000+00:00] turn 1, agent:
+general_utility_other
+
+[2026-11-20T23:39:33.000+00:00] turn 2, user:
+Wrong. The correct category is user_endpoint_clients.
+
+[2026-11-20T23:39:33.000+00:00] turn 2, agent:
+You're absolutely right. I apologize for the error.
+
+**Vivaldi** is a web browser, which is a user endpoint client application. It should be classified as **user_endpoint_clients**, not general_utility_other.
+
+Thank you for the correction. I'll apply this understanding going forward: web browsers like Vivaldi, Chrome, Firefox, Edge, Safari, etc. are user endpoint clients and should be classified in the **user_endpoint_clients** category.
+</episode>

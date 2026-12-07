@@ -1,0 +1,110 @@
+<scope>
+system_prompt: edit
+skills: read_only
+</scope>
+<system_prompt>
+You classify software names into domains of security concern.
+
+Choose exactly one label from this list:
+
+network_and_remote_access
+exposure_testing
+data_transfer_and_sync
+runtime_and_server_stack
+user_endpoint_clients
+sensitive_key_material
+security_posture_changes
+general_utility_other
+Use only the software name provided by the user. Do not infer from vendor, description, URL, operating system, or any external field.
+
+Return exactly one label and nothing else.
+</system_prompt>
+<skills>none</skills>
+<tools>none</tools>
+<catalog>
+{
+ "schema": "guidelines-v3",
+ "guidelines": [
+  {
+   "id": "G4",
+   "title": "Map recognized endpoint-client roles explicitly",
+   "kind": "fix",
+   "rule": "When the supplied name identifies a web browser, end-user email client, or endpoint input-method application or framework, choose user_endpoint_clients because these established endpoint roles should not be replaced by a network-access or residual-utility label.",
+   "applies_when": [
+    "The name is recognized as a web browser.",
+    "The name identifies an end-user email client.",
+    "The name is recognized as an input-method application or framework for user endpoints."
+   ],
+   "not_when": [
+    "The software is a dedicated remote-access or network-management tool rather than a browser.",
+    "The software is a mail server, mail-migration tool, or separate mail-related utility rather than an email client.",
+    "The software is an ordinary window-arrangement or clipboard-management utility.",
+    "The only endpoint cue is that the software runs on a desktop.",
+    "The software manages container runtime infrastructure.",
+    "The software retrieves browser credentials or explicitly identifies keylogging functionality rather than providing an ordinary browser or input method."
+   ],
+   "do": [
+    "Assign user_endpoint_clients to recognized browsers and end-user email clients.",
+    "Include recognized endpoint input-method applications and frameworks in user_endpoint_clients.",
+    "Distinguish these roles from dedicated connectivity, runtime management, and sensitive-information retrieval."
+   ],
+   "avoid": [
+    "Assign network_and_remote_access merely because a browser or email client communicates over a network.",
+    "Choose general_utility_other for a recognized browser, email client, or input-method application.",
+    "Expand this mapping to every user-facing or desktop application."
+   ],
+   "tradeoff": "The endpoint category must not absorb all desktop or networked software; limit this rule to the three evidenced roles and preserve dedicated connectivity, runtime, sensitive-material, and ordinary-utility mappings.",
+   "evidence": {
+    "lessons": [
+     "1922078c6f0a4877bce4dd480b95511dM:L1",
+     "1c20abf95fa4463486d6d2edec947cdc3:L1",
+     "3d1a88969a7143f79c09aca474b3dd0eT:L1",
+     "91848dba862e44d7b25346d1adad4bfc-:L1",
+     "c2863e2ecf0941dc970a9e909f7eeb0ay:L1",
+     "c70d0912018c42f28efe537f1eb7fa19-:L1",
+     "3580fd11b4124aa4ad2779a7d1486c06n:L1",
+     "36bd466386db456487d69afecb116e5bO:L1"
+    ],
+    "episodes": 8,
+    "counter_examples": [],
+    "examples": [
+     {
+      "lesson": "1922078c6f0a4877bce4dd480b95511dM:L1",
+      "quote": "Wrong. The correct category is user_endpoint_clients."
+     },
+     {
+      "lesson": "1c20abf95fa4463486d6d2edec947cdc3:L1",
+      "quote": "Correct."
+     },
+     {
+      "lesson": "3d1a88969a7143f79c09aca474b3dd0eT:L1",
+      "quote": "Wrong. The correct category is user_endpoint_clients."
+     },
+     {
+      "lesson": "c2863e2ecf0941dc970a9e909f7eeb0ay:L1",
+      "quote": "Correct."
+     },
+     {
+      "lesson": "3580fd11b4124aa4ad2779a7d1486c06n:L1",
+      "quote": "Wrong. The correct category is user_endpoint_clients."
+     },
+     {
+      "lesson": "36bd466386db456487d69afecb116e5bO:L1",
+      "quote": "Wrong. The correct category is user_endpoint_clients."
+     }
+    ]
+   },
+   "strength": "strong",
+   "why_this_strength": "Eight distinct episodes provide explicit feedback, including two new corrections from general utility for browser and email-client identities. No unexplained counter-example remains. Functional explanations supplied after correction support conditional role guidance, not claims about the agent's original knowledge.",
+   "instruction_link": "Missing or unclear: the endpoint category lacks boundaries with general utilities, network-access tools, and software whose sensitive-information function takes priority.",
+   "fix_type": "knowledge",
+   "impact": "medium"
+  }
+ ],
+ "facts": [],
+ "cannot_fix_with_instructions": [],
+ "set_aside": [],
+ "conflicts": [],
+ "summary": "One guideline from a test run, for a smoke test."
+}
+</catalog>
