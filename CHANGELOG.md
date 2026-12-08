@@ -8,6 +8,9 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Unreleased
 
+- `optimize-agent` 0.2.0: validation replays each case three times and decides by majority, counts a changed
+  replay that didn't load its skill as unchanged, and uses a less brittle pass rule with a `review` verdict
+  for a change with one worse case.
 - Add the `optimize-agent` Claude Code plugin (`agent-launchpad/`), which improves a Splunk Agent Launchpad
   agent from its own history, and a `cisco-foundation-ai` plugin marketplace at the repository root.
 

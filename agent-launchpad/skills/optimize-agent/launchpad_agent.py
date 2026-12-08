@@ -418,8 +418,8 @@ def outputs_spl(args):
         '| eval sid=json_extract(_raw,"search_id"), type=json_extract(_raw,"type")\n'
         f'| where in(sid, {ids}) AND (type="run_finished" OR type="run_failure")\n'
         '| eval prompt_md5=md5(replace(trim(json_extract(_raw,"prompt")), "[ \\t\\r\\n]+", " ")), '
-        'response=json_extract(_raw,"response")\n'
-        "| table sid type prompt_md5 response"
+        'response=json_extract(_raw,"response"), skills=coalesce(json_extract(_raw,"skills"), "[]")\n'
+        "| table sid type prompt_md5 response skills"
     )
 
 
@@ -430,10 +430,10 @@ def collect(args):
     """
     events = {}
     for row in load(args.reply).get("results", []):
-        if "_raw" not in row:  # outputs-spl's rows: sid, type, prompt_md5 (or prompt), response
+        if "_raw" not in row:  # outputs-spl's rows: sid, type, prompt_md5 (or prompt), response, skills
             events[row.get("sid")] = {
                 "search_id": row.get("sid"),
-                **{k: row[k] for k in ("type", "prompt", "prompt_md5", "response") if k in row},
+                **{k: row[k] for k in ("type", "prompt", "prompt_md5", "response", "skills") if k in row},
             }
             continue
         try:  # whole events, from an older outputs-spl search
@@ -484,6 +484,14 @@ def collect(args):
                 continue
         else:
             write(out, back(text) + "\n")
+        if "skills" in e and not out.endswith(".json"):  # skills a replay loaded, read by validate.py pair
+            loaded = e["skills"]
+            if isinstance(loaded, str):
+                try:
+                    loaded = json.loads(loaded)
+                except ValueError:
+                    loaded = [loaded]
+            write(out + ".skills.json", json.dumps(loaded or []) + "\n")
         print(f"{sid}: {len(text):,} characters -> {out}")
     sys.exit(1 if problems else 0)
 

@@ -158,3 +158,18 @@ def test_apply_edits_a_copy_writes_the_calls_and_refuses_a_bad_anchor(tmp_path, 
         check=False,
     )
     assert refused.returncode != 0 and "C2" in refused.stdout + refused.stderr
+
+
+def test_collect_records_the_skills_a_replay_loaded(tmp_path, run_script):
+    rows = [
+        {"sid": "1.1", "type": "run_finished", "response": "Tool call: x", "skills": '["host-lookup"]'},
+        {"sid": "1.2", "type": "run_finished", "response": "Tool call: y", "skills": "[]"},
+        {"sid": "1.3", "type": "run_finished", "response": '{"schema": "proposal-v3"}', "skills": "[]"},
+    ]
+    reply = save(tmp_path, "reply.json", {"results": rows})
+    run_script(
+        "launchpad_agent.py", "collect", "--reply", reply, "--save", "1.1=a.md", "1.2=b.md", "1.3=c.json"
+    )
+    assert json.loads((tmp_path / "a.md.skills.json").read_text(encoding="utf-8")) == ["host-lookup"]
+    assert json.loads((tmp_path / "b.md.skills.json").read_text(encoding="utf-8")) == []
+    assert not (tmp_path / "c.json.skills.json").exists()  # only replays need it

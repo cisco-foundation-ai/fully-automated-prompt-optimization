@@ -105,18 +105,20 @@ Everything a run reads and writes stays in a run folder, `runs/<run-name>/`, in 
 - **Evidence-gated changes.** Rules from 3 or more episodes become standard changes; rules with less evidence
   become trial changes to roll out separately, or are listed as needing more evidence.
 - **Minimal, exact edits.** Edits are find-and-replace operations, so what you approve is what gets applied.
-- **Tested before you approve.** Each edit is replayed on cases with and without it, on tool-less copies of the
-  agent that touch nothing live. The judge doesn't know which reply has the edit, and the pass rule is code:
-  an edit fails if any case gets worse, and passes only if it improves at least half the cases where it
-  should act.
+- **Tested before you approve.** Each edit is replayed on cases with and without it, three times each, on
+  tool-less copies of the agent that touch nothing live. The judge doesn't know which reply has the edit,
+  and the pass rule is code: an edit fails if a case it must not change gets worse, and passes only if it
+  improves at least half the cases where it should act. If one of those gets worse, it's marked for your
+  review instead.
 
 ## Limits
 
 - **Only the first reply is replayed,** and Launchpad's records keep no tool results. When an agent starts with
   a discovery search, the replay can stop before the step an edit changes. Proposer test cases that supply
   tool results cover that gap.
-- **One replay per case is noisy.** Two replies from the same setup can still be judged different, so read the
-  verdicts alongside the evidence, and roll out `trial` changes separately.
+- **Replays are noisy.** Two replies from the same setup can still be judged different. Three replays per case
+  and a majority vote reduce that, but read the verdicts alongside the evidence, and roll out `trial` changes
+  separately.
 - **Validation tests the episodes the edits came from.** For a new skill, also compare the changed agent on
   inputs it wasn't built from: an attached skill can shift answers well outside its purpose.
 - **Episodes don't say which instructions they ran on.** Launchpad keeps no version history, so Claude pulls
