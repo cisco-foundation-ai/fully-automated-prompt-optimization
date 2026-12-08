@@ -8,6 +8,8 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Unreleased
 
+- `optimize-agent`: outcomes recorded outside the audit log are optional for a chat agent, and Claude
+  shows each Episode Observer output's summary.
 - `optimize-agent`: validation replays each case three times and decides by majority, counts a changed
   replay that didn't load its skill as unchanged, and uses a less brittle pass rule with a `review` verdict
   for a change with one worse case.
