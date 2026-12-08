@@ -55,8 +55,8 @@ runs/<run-name>/
 | `apply --target target/ --proposal F --changes C1 C2 --out apply/` | the backup, and the proposal | Changed copies, and `plan.json`: the calls to make, in order. It refuses an anchor that doesn't match, and a skill Launchpad would reject. |
 | `verify --plan apply/plan.json --agent F` | `launchpad_get_agent` (and `--skills`) after the calls | OK, or what differs. Writes `applied.json`, with the time the agent changed. |
 | `rollback --plan apply/plan.json` | the plan and the backup | `rollback.json`: the calls that restore the backup |
-| `outputs-spl --search-ids SID...` | nothing | Prints one search that returns these runs' replies from `_audit`: per run, its ID, `run_finished` or `run_failure`, the reply, and an MD5 of the prompt Launchpad recorded |
-| `collect --reply F --save SID=OUT... [--sent SID=IN...]` | the saved reply of that search | Each reply, decoded, to its `OUT` (`.json` files are parsed; broken JSON is kept as `OUT.raw.txt`). With `--sent`, it checks each recorded prompt against the file that was sent, ignoring newlines. Exit code 1 if a run isn't finished, failed, had a failed model call, or got a different prompt. |
+| `outputs-spl --search-ids SID...` | nothing | Prints one search that returns these runs' replies from `_audit`: per run, its ID, `run_finished` or `run_failure`, the reply, an MD5 of the prompt Launchpad recorded, and the skills the run loaded |
+| `collect --reply F --save SID=OUT... [--sent SID=IN...]` | the saved reply of that search | Each reply, decoded, to its `OUT` (`.json` files are parsed; broken JSON is kept as `OUT.raw.txt`). For a text reply, such as a replay, it also writes `OUT.skills.json`: the skills that run loaded. With `--sent`, it checks each recorded prompt against the file that was sent, ignoring newlines. Exit code 1 if a run isn't finished, failed, had a failed model call, or got a different prompt. |
 
 Roles: `episode-observer`, `guideline-synthesizer`, `harness-proposer`, `change-validator`. Their Launchpad names are `EpisodeObserver`, `GuidelineSynthesizer`, `HarnessProposer`, and `ChangeValidator`. Their template names are `RSI Subagent Episode Observer`, `RSI Subagent Guideline Synthesizer`, `RSI Subagent Harness Proposer`, and `RSI Subagent Change Validator`.
 
@@ -96,16 +96,20 @@ Launchpad passes each prompt through an SPL command. That command breaks on `{".
 | Command | Does |
 |---|---|
 | `pick --proposal F --catalog F --observations F... --episodes DIR --out DIR` | Writes `cases.json`: for each change, up to 3 `fix` episodes, up to 2 `keep` episodes, and the proposal's test cases. |
-| `pair --dir DIR` | Labels each replay pair A and B at random, and writes the judge's batches. The labels go to `key.json`, which the judge never sees. |
+| `pair --dir DIR [--per-batch 4] [--max-chars 80000]` | Labels each replay pair A and B at random, and writes the judge's batches, each under about `--max-chars`. Repeats (`<case>.current.<N>.md`, `<case>.changed.<N>.md`) are paired by `N`. A changed replay whose `.skills.json` shows it didn't load its change's skill isn't sent to the judge. The labels go to `key.json`, which the judge never sees. |
 | `judge-input --dir DIR --batch N` | Writes the Change Validator's input for batch `N`, `judge-input-NN.txt`, and its encoded `.fw.txt`. |
-| `verdict --dir DIR` | Unblinds the judgments, applies the pass rule, and writes `verdicts.md`. |
+| `verdict --dir DIR` | Unblinds the judgments, takes each case's majority over its repeats, applies the pass rule, and writes `verdicts.md` with each verdict's reason. |
 
 The pass rule:
 
-- **fail** if any case gets worse;
+- **fail** if a protected case gets worse: a `keep` case, or a test case where the change must not fire;
 - **inconclusive** if fewer than 2 cases where the change should act can be tested;
-- **pass** if at least half of those improve;
+- **fail** if more than one of those gets worse, or as many get worse as improve;
+- **pass** if at least half of them improve and none gets worse;
+- **review** if at least half improve and one gets worse: the user decides, after seeing that case;
 - **fail** otherwise.
+
+A changed replay that didn't load its skill counts as `same`, and a case with repeats goes by the majority of its pairs.
 
 ## Settings
 
@@ -124,4 +128,6 @@ Every setting has a default. Change one when the run needs it.
 | Characters per call | `observer-inputs --max-chars`, `compose --max-chars` | 90,000 | One `invoke_agent` call carries up to about 104,000 characters, Claude's reply limit. If Claude relays inputs through subagents, have each relay read the file in character ranges of about 20,000; relays that did so delivered inputs of up to 100,000 characters whole. Check every relayed input with `collect --sent`. |
 | Grouping into calls | `observer-inputs --order` | `time` | `kind` puts similar sessions in the same call, so the Observer sees them side by side. |
 | Validation cases per change | `validate.py pick --fix`, `--keep` | 3, 2 | More cases give a firmer verdict, at the cost of more replays. |
+| Replays per case | how many `<case>.current.<N>.md` and `<case>.changed.<N>.md` you write | 3 | 1 to save replay calls, at the cost of noisier verdicts. |
 | Changes per judge call | `validate.py pair --per-batch` | 4 | Fewer if the judge's inputs get long. |
+| Characters per judge call | `validate.py pair --max-chars` | 80,000 | Lower it if the judge's inputs get cut off when relayed. |

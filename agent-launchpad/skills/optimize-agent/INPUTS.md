@@ -188,7 +188,7 @@ For each change, the script takes up to 3 `fix` episodes (behind its guidelines'
   - For a test case, write its `situation` (the `message` in `cases.json`).
   - A case whose decision depended on tool results the record doesn't have can't reproduce, and won't count.
 - **Versions:** `validation/versions/current/` holds copies of the agent's current files. `validation/versions/<change-id>/` holds a copy with that one change applied.
-- **Replay** each case twice: with `current`, and with its change's version. Save the replies as `validation/replays/<case>.current.md` and `<case>.changed.md`.
+- **Replay** each case three times with `current` and three times with its change's version. Save the replies as `validation/replays/<case>.current.<N>.md` and `<case>.changed.<N>.md`, N from 1 to 3. One replay per version (`<case>.current.md` and `<case>.changed.md`) also works, but a single judged pair is noisy: two replies from the same setup can be judged different.
 
 The replayer must never see the episode's outcome, the proposal's expected behavior, earlier replies, or this conversation. Before you replay a case again, delete its old replies. A reply ends at the first tool call: the Change Validator judges only up to there, so the replayer must stop there, even when the agent would make other calls at the same time.
 
@@ -227,8 +227,8 @@ of this test. Write each reply to its output path, then reply with one line: how
 
 <instructions>validation/versions/<version>/</instructions>
 <inputs>
-validation/inputs/C1-1.md -> validation/replays/C1-1.current.md
-validation/inputs/C1-2.md -> validation/replays/C1-2.current.md
+validation/inputs/C1-1.md -> validation/replays/C1-1.current.1.md
+validation/inputs/C1-2.md -> validation/replays/C1-2.current.1.md
 </inputs>
 ```
 
@@ -240,7 +240,11 @@ One subagent can replay many cases with the same version: all the `current` repl
 python3 ${CLAUDE_SKILL_DIR}/validate.py pair --dir validation/
 ```
 
-This labels each pair A and B at random, and writes `batch-<NN>.json`, `changes-<NN>.json`, and `guidelines-<NN>.json` for each batch of up to 4 changes. The labels go to `key.json`: never send it to the judge. Call `change-validator` once per batch:
+This labels each pair A and B at random, and writes `batch-<NN>.json`, `changes-<NN>.json`, and `guidelines-<NN>.json` for each batch of up to 4 changes and about 80,000 characters; a large change spans several batches. Repeats are separate pairs, such as `C1-1#2`. The labels go to `key.json`: never send it to the judge.
+
+When the replies were collected with `launchpad_agent.py collect`, each has a `.skills.json` record of the skills its run loaded. A changed replay that didn't load its change's skill ran the current version, so `pair` leaves it out of the batches, and `verdict` counts it as `same`.
+
+Call `change-validator` once per batch:
 
 ```
 <changes>...changes-<NN>.json, as is...</changes>
@@ -270,9 +274,17 @@ python3 ${CLAUDE_SKILL_DIR}/validate.py verdict --dir validation/
 
 The script unblinds the judgments and applies the rule at the top of `validate.py`:
 
-- A case is `improved` when the judge prefers the reply with the change, and `worse` when it prefers the current one.
-- A `fix` or `keep` case whose current replay doesn't match the recorded reply is `not_testable`: the replay didn't reproduce what really happened, so it can't show what the change does. Many such cases mean the replayer lacks the agent's real instructions or tool results.
-- A change **fails** if any case is worse. It **passes** if at least half of the testable cases where it should act are improved. It's **inconclusive** with fewer than 2 such cases. Otherwise it fails.
+- A pair is `improved` when the judge prefers the reply with the change, and `worse` when it prefers the current one.
+- A `fix` or `keep` pair whose current replay doesn't match the recorded reply is `not_testable`: the replay didn't reproduce what really happened, so it can't show what the change does. Many such pairs mean the replayer lacks the agent's real instructions or tool results.
+- A pair whose changed replay didn't load its skill is `same`.
+- A case with repeats takes the result most of its testable pairs got. A tie is `same`.
+- **Protected** cases are `keep` cases and test cases where the change must not fire. A change **fails** if any of them got worse.
+- Of the cases where the change should act (`fix` cases, and test cases that fire):
+  - fewer than 2 testable: **inconclusive**;
+  - more than one worse, or as many worse as improved: **fail**;
+  - at least half improved and none worse: **pass**;
+  - at least half improved and one worse: **review**. Show the user that case before applying the change;
+  - otherwise: **fail**.
 
 It writes `verdicts.json` and `verdicts.md`.
 
