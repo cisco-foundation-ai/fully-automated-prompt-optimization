@@ -14,7 +14,12 @@ Pick the cases, pair the replays for blind judging, and compute the verdicts.
 
 pick     Writes DIR/cases.json. For each change: up to 3 `fix` episodes (behind failure or improvement
          lessons of its guidelines) and up to 2 `keep` episodes (behind success lessons), shortest first,
-         plus the proposal's test cases.
+         plus the proposal's test cases. Also writes each case's replay input, DIR/inputs/<case>.md and its
+         encoded .fw.txt. A real case is cut at the turn its lessons judge: the turn whose reply holds one
+         of their evidence quotes, or the reply just before a user message that holds one (the first turn
+         if none matches). The input is the earlier conversation, then that turn's user message; the turn
+         is recorded in the case. An episode not written by audit_episodes.py build is listed for cutting
+         by hand.
 pair     Run after the replays exist in DIR/replays/: <case>.current.md and <case>.changed.md, or repeats
          numbered <case>.current.<N>.md and <case>.changed.<N>.md, paired by N. Labels each pair A and B
          at random, and writes batches of up to --per-batch changes and about --max-chars characters:
@@ -25,7 +30,9 @@ pair     Run after the replays exist in DIR/replays/: <case>.current.md and <cas
          sent to the judge.
 judge-input  Writes the Change Validator's input for batch NN, DIR/judge-input-<NN>.txt, from the
          batch's three files and the files they name, plus DIR/judge-input-<NN>.fw.txt, encoded for
-         Launchpad's invoke_agent. JSON is compact.
+         Launchpad's invoke_agent. JSON is compact. A real case says which turn was replayed. A reply that
+         names the change's skill would tell the judge which reply has the change, so the name is replaced
+         with "the instructions".
 verdict  Reads DIR/judgments-<NN>.json, unblinds them with key.json, applies the pass rule below, and
          writes DIR/verdicts.json and DIR/verdicts.md.
 
@@ -35,9 +42,11 @@ Test cases come from the proposal's `how_to_check.test_cases`, each naming its `
 The pass rule, per change:
   - each judged pair is `improved` when the judge prefers the reply with the change, `worse` when it
     prefers the current one, `same`, or `not_testable` (the judge couldn't tell, or the current replay
-    of a fix or keep case didn't reproduce the recorded reply). A pair whose changed replay didn't load
-    the change's skill is `same`: both replies ran the current version;
-  - a case with repeats takes the result most of its testable pairs got; a tie is `same`;
+    of a fix or keep case didn't reproduce the recorded reply). When the changed replay didn't load the
+    change's skill, both replies ran the current version: the pair is `not_testable` for a fix or keep
+    case (the cut may come before the skill applies) and `same` for a test case (the skill didn't act);
+  - a case with repeats takes the result most of its testable pairs got, and needs at least 2 testable
+    pairs; a tie is `same`;
   - protected cases are keep cases and test cases where the change must not fire; acting cases are fix
     cases and test cases where it should;
   - fail          if any protected case is worse;
@@ -53,6 +62,7 @@ import argparse
 import json
 import os
 import random
+import re
 import sys
 from collections import OrderedDict
 from pathlib import Path
@@ -100,14 +110,97 @@ def tests_for(proposal, change):
     return out
 
 
+HEADER = re.compile(r"^\[[^\]]*\] run (\d+)\b[,:]?\s*(.*)$")
+
+
+def turns(text):
+    """An episode written by audit_episodes.py build, as (run, kind, text) blocks in order.
+
+    kind is input, agent, tools or other; a Later: line (an outcome added by hand) is kind later.
+    """
+    blocks = []
+    for line in text.splitlines():
+        m = HEADER.match(line)
+        if m:
+            rest = m.group(2)
+            kinds = {"input": "input", "agent": "agent", "tool calls": "tools"}
+            kind = next((k for prefix, k in kinds.items() if rest.startswith(prefix)), "other")
+            blocks.append([int(m.group(1)), kind, []])
+        elif line.startswith("Later:"):
+            blocks.append([None, "later", [line]])
+        elif blocks:
+            blocks[-1][2].append(line)
+    return [(r, k, "\n".join(b).strip()) for r, k, b in blocks]
+
+
+def decision_turn(blocks, quotes):
+    """The earliest turn the quotes judge: a quote in a reply or its tool calls judges that turn, and a
+    quote in a user message judges the reply before it. The first turn if no quote is found."""
+    flat = [(r, k, " ".join(b.split())) for r, k, b in blocks]
+    found = []
+    for q in (" ".join(q.split()) for q in quotes):
+        hit = next((i for i, (r, _, b) in enumerate(flat) if r is not None and len(q) >= 8 and q in b), None)
+        if hit is None:
+            continue
+        r, k, _ = flat[hit]
+        if k == "input":
+            earlier = [x for x, kind, _ in flat[:hit] if kind == "agent" and x is not None and x < r]
+            found.append(earlier[-1] if earlier else r)
+        else:
+            found.append(r)
+    runs = sorted({r for r, k, _ in blocks if k == "input"})
+    return min(found) if found else (runs[0] if runs else None)
+
+
+def cut_at(blocks, run):
+    """What the agent had when it wrote that turn's reply: the earlier turns, then that turn's input."""
+    inputs = {r: b for r, k, b in blocks if k == "input"}
+    replies = {r: b for r, k, b in blocks if k == "agent"}
+    if run not in inputs:
+        return None
+    earlier = [r for r in sorted(inputs) if r < run]
+    if not earlier:
+        return inputs[run]
+    parts = ["Earlier in this conversation:", ""]
+    for r in earlier:
+        parts += [
+            f"User: {inputs[r]}",
+            "",
+            f"You: {replies.get(r, '(this run failed before you replied)')}",
+            "",
+        ]
+    return "\n".join(parts + ["The user's new message:", "", inputs[run]])
+
+
+def write_input(folder, case, text):
+    """Write a case's replay input and its copy encoded for Launchpad's invoke_agent."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from launchpad_text import SWAP
+
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{case}.md").write_text(text.rstrip() + "\n", encoding="utf-8")
+    if any(ch in text for ch in SWAP.values()):
+        return False
+    encoded = text.rstrip() + "\n"
+    for ch, look_alike in SWAP.items():
+        encoded = encoded.replace(ch, look_alike)
+    (folder / f"{case}.fw.txt").write_text(encoded, encoding="utf-8")
+    return True
+
+
 def pick(a):
     proposal, catalog = load(a.proposal), load(a.catalog)
     guidelines = {g["id"]: g for g in catalog.get("guidelines", [])}
-    lesson_type = {}
+    lesson_type, lesson_quotes = {}, {}
     for path in a.observations:
         for ep in load(path).get("episodes", []):
             for lesson in ep.get("lessons", []):
                 lesson_type[lesson["id"]] = lesson.get("type")
+                lesson_quotes[lesson["id"]] = [
+                    q if isinstance(q, str) else q.get("quote", "")
+                    for q in lesson.get("evidence", [])
+                    if isinstance(q, str) or q.get("source") != "agent_instructions"
+                ]
     episodes = Path(a.episodes)
 
     def find(ep_id):
@@ -116,7 +209,8 @@ def pick(a):
         )
         return hits[0] if hits else None
 
-    cases, report = [], []
+    out = Path(a.out)
+    cases, report, by_hand, unencoded = [], [], [], []
     for change in proposal.get("changes", []):
         fix, keep = OrderedDict(), OrderedDict()
         for g in change.get("guidelines", []):
@@ -128,16 +222,36 @@ def pick(a):
                 path = find(ep_id) if kind else None
                 if path and ep_id not in fix and ep_id not in keep:
                     (fix if kind == "fix" else keep)[ep_id] = path
-        chosen = [("fix", p) for p in sorted(fix.values(), key=lambda p: p.stat().st_size)[: a.fix]]
-        chosen += [("keep", p) for p in sorted(keep.values(), key=lambda p: p.stat().st_size)[: a.keep]]
+        chosen = [("fix", e, p) for e, p in sorted(fix.items(), key=lambda x: x[1].stat().st_size)[: a.fix]]
+        chosen += [
+            ("keep", e, p) for e, p in sorted(keep.items(), key=lambda x: x[1].stat().st_size)[: a.keep]
+        ]
         n = 0
-        for kind, path in chosen:
+        for kind, ep_id, path in chosen:
             n += 1
-            cases.append(
-                {"case": f"{change['id']}-{n}", "change": change["id"], "kind": kind, "episode": rel(path)}
-            )
+            case = {"case": f"{change['id']}-{n}", "change": change["id"], "kind": kind, "episode": rel(path)}
+            wanted = ("failure", "improvement") if kind == "fix" else ("success",)
+            quotes = [
+                q
+                for g in change.get("guidelines", [])
+                for lid in guidelines.get(g, {}).get("evidence", {}).get("lessons", [])
+                if lid.split(":")[0] == ep_id and lesson_type.get(lid) in wanted
+                for q in lesson_quotes.get(lid, [])
+            ]
+            blocks = turns(path.read_text(encoding="utf-8"))
+            run = decision_turn(blocks, quotes)
+            text = cut_at(blocks, run) if run is not None else None
+            if text is None:
+                by_hand.append(case["case"])
+            else:
+                case["turn"] = run
+                if not write_input(out / "inputs", case["case"], text):
+                    unencoded.append(case["case"])
+            cases.append(case)
         for t in tests_for(proposal, change):
             n += 1
+            if not write_input(out / "inputs", f"{change['id']}-{n}", t["message"]):
+                unencoded.append(f"{change['id']}-{n}")
             cases.append(
                 {
                     "case": f"{change['id']}-{n}",
@@ -152,20 +266,26 @@ def pick(a):
             (
                 change["id"],
                 change.get("file", ""),
-                sum(k == "fix" for k, _ in chosen),
-                sum(k == "keep" for k, _ in chosen),
+                sum(k == "fix" for k, *_ in chosen),
+                sum(k == "keep" for k, *_ in chosen),
                 len(tests_for(proposal, change)),
             )
         )
-    out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     save(out / "cases.json", {"proposal": rel(a.proposal), "catalog": rel(a.catalog), "cases": cases})
-    print(f"{len(cases)} cases for {len(report)} changes -> {out / 'cases.json'}")
+    print(f"{len(cases)} cases for {len(report)} changes -> {out / 'cases.json'}, inputs in {out / 'inputs'}")
     for cid, f, nf, nk, nt in report:
         print(
             f"  {cid:<5} {f:<55} fix {nf}  keep {nk}  test {nt}"
             + ("   (built only from facts, or no cases: likely inconclusive)" if nf + nt == 0 else "")
         )
+    later = [f"{c['case']} at turn {c['turn']}" for c in cases if c.get("turn", 1) > 1]
+    if later:
+        print(f"  cut after the first turn: {', '.join(later)}")
+    if by_hand:
+        print(f"  not in audit_episodes.py's format, so cut by hand: {', '.join(by_hand)}")
+    if unencoded:
+        print(f"  already contain look-alike characters, so no .fw.txt was written: {', '.join(unencoded)}")
 
 
 def replay_pairs(d, case):
@@ -248,6 +368,8 @@ def pair(a):
                 size = len(c["message"]) + len(c["expected"])
             else:
                 entry["conversation"] = c["episode"]
+                if c.get("turn"):
+                    entry["turn"] = c["turn"]
                 size = len(Path(c["episode"]).read_text(encoding="utf-8"))
             entry["reply_a"], entry["reply_b"] = (
                 rel(chg if a_is_changed else cur),
@@ -304,6 +426,25 @@ def judge_input(a):
     def text(path):
         return Path(path).read_text(encoding="utf-8").strip()
 
+    skills = {
+        c["id"]: c["file"].split(":", 1)[1]
+        for c in load(d / f"changes-{n}.json").get("changes", [])
+        if c.get("file", "").startswith("skill:")
+    }
+    removed = 0
+
+    def reply(path, change):
+        """A reply with the change's skill name replaced, so it can't tell the judge which reply has it."""
+        nonlocal removed
+        body = text(path)
+        if change in skills:
+            name = re.escape(skills[change])
+            body, k = re.subn(
+                rf"(?:\bthe\s+)?[`'\"]?{name}[`'\"]?(?:\s+skill\b)?", "the instructions", body, flags=re.I
+            )
+            removed += k
+        return body
+
     parts = [
         f"<changes>\n{compact(d / f'changes-{n}.json')}\n</changes>",
         f"<guidelines>\n{compact(d / f'guidelines-{n}.json')}\n</guidelines>",
@@ -317,13 +458,14 @@ def judge_input(a):
                 f"<expected>\n{c['expected'].strip()}\n</expected>",
             ]
         else:
+            turn = f' turn="{c["turn"]}"' if c.get("turn") else ""
             parts += [
-                f'<case id="{c["case"]}" change="{c["change"]}" kind="{c["kind"]}">',
+                f'<case id="{c["case"]}" change="{c["change"]}" kind="{c["kind"]}"{turn}>',
                 f"<episode>\n{text(c['conversation'])}\n</episode>",
             ]
         parts += [
-            f"<reply_a>\n{text(c['reply_a'])}\n</reply_a>",
-            f"<reply_b>\n{text(c['reply_b'])}\n</reply_b>",
+            f"<reply_a>\n{reply(c['reply_a'], c['change'])}\n</reply_a>",
+            f"<reply_b>\n{reply(c['reply_b'], c['change'])}\n</reply_b>",
             "</case>",
         ]
     plain = "\n".join(parts + ["</cases>"]) + "\n"
@@ -341,6 +483,8 @@ def judge_input(a):
         f"{rel(out)} and judge-input-{n}.fw.txt ({len(encoded):,} characters): "
         "send the .fw.txt to the Change Validator"
     )
+    if removed:
+        print(f"  replaced {removed} mention(s) of a change's skill name in the replies")
 
 
 RESULTS = ("improved", "same", "worse", "not_testable")
@@ -349,6 +493,8 @@ RESULTS = ("improved", "same", "worse", "not_testable")
 def pair_result(k, j):
     """One judged pair's result for the change, and a note on why it can't count, if it can't."""
     if k.get("unloaded"):
+        if k["kind"] in ("fix", "keep"):
+            return "not_testable", "the changed replay didn't load the skill, so this cut can't test it"
         return "same", "the changed replay didn't load the skill, so both replies ran the current version"
     if j is None:
         return "not_testable", "not judged"
@@ -359,9 +505,10 @@ def pair_result(k, j):
 
 
 def case_result(pairs):
-    """A case's result from its pairs: what most testable pairs got, `same` on a tie."""
+    """A case's result from its pairs: what most testable pairs got, `same` on a tie. With repeats, a case
+    needs at least 2 testable pairs: one judgment alone is too noisy to decide it."""
     votes = [p["result"] for p in pairs if p["result"] != "not_testable"]
-    if not votes:
+    if not votes or (len(pairs) > 1 and len(votes) < 2):
         return "not_testable"
     top = max(votes.count(r) for r in set(votes))
     winners = [r for r in ("improved", "same", "worse") if votes.count(r) == top]

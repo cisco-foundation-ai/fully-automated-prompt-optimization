@@ -95,9 +95,9 @@ Launchpad passes each prompt through an SPL command. That command breaks on `{".
 
 | Command | Does |
 |---|---|
-| `pick --proposal F --catalog F --observations F... --episodes DIR --out DIR` | Writes `cases.json`: for each change, up to 3 `fix` episodes, up to 2 `keep` episodes, and the proposal's test cases. |
+| `pick --proposal F --catalog F --observations F... --episodes DIR --out DIR` | Writes `cases.json`: for each change, up to 3 `fix` episodes, up to 2 `keep` episodes, and the proposal's test cases. Writes each case's input to `inputs/<case>.md` and `.fw.txt`: a real case is cut at the turn its lessons' evidence quotes judge, with the earlier conversation before it. Lists the episodes it can't cut, for cutting by hand. |
 | `pair --dir DIR [--per-batch 4] [--max-chars 80000]` | Labels each replay pair A and B at random, and writes the judge's batches, each under about `--max-chars`. Repeats (`<case>.current.<N>.md`, `<case>.changed.<N>.md`) are paired by `N`. A changed replay whose `.skills.json` shows it didn't load its change's skill isn't sent to the judge. The labels go to `key.json`, which the judge never sees. |
-| `judge-input --dir DIR --batch N` | Writes the Change Validator's input for batch `N`, `judge-input-NN.txt`, and its encoded `.fw.txt`. |
+| `judge-input --dir DIR --batch N` | Writes the Change Validator's input for batch `N`, `judge-input-NN.txt`, and its encoded `.fw.txt`. Marks each real case's replayed turn, and replaces the change's skill name in the replies. |
 | `verdict --dir DIR` | Unblinds the judgments, takes each case's majority over its repeats, applies the pass rule, and writes `verdicts.md` with each verdict's reason. |
 
 The pass rule:
@@ -109,7 +109,7 @@ The pass rule:
 - **review** if at least half improve and one gets worse: the user decides, after seeing that case;
 - **fail** otherwise.
 
-A changed replay that didn't load its skill counts as `same`, and a case with repeats goes by the majority of its pairs.
+A changed replay that didn't load its skill counts as `not_testable` in a real case and `same` in a test case. A case with repeats goes by the majority of its pairs, and needs at least 2 testable pairs.
 
 ## Settings
 

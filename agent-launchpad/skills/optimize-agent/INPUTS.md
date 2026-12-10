@@ -182,10 +182,11 @@ For each change, the script takes up to 3 `fix` episodes (behind its guidelines'
 
 ### Cut, build the versions, and replay
 
-- **Cut** each real case to everything the agent had when it wrote its first reply, verbatim: the alert, or the first user message, plus any tool calls it made before that reply, with their results, if the record has the results. If it doesn't, stop before those calls.
+- **Cut:** `pick` writes `validation/inputs/<case>.md` for every case, with an encoded `.fw.txt` to send to Launchpad.
+  - A real case is cut at the turn its lessons judge. That's the turn whose reply holds one of the lessons' evidence quotes, or the reply just before a user message that holds one, such as a correction; the first turn if no quote matches. The input is the earlier turns as `User:` and `You:` lines, then that turn's user message. `cases.json` records the turn, and the judge is told which turn was replayed.
+  - A test case's input is its `situation` (the `message` in `cases.json`).
+  - An episode that isn't in the audit log's format is listed for cutting by hand: write everything the agent had when it wrote the reply the lessons judge, verbatim, plus any tool calls it made before that reply, with their results, if the record has them.
   - For an agent that works without a user, such as alert triage, its "reply" is its first action that changes something: a ticket, a closure, a message to a person. Cut just before that action, and keep the lookups before it, with their results.
-  - Write the cut to `validation/inputs/<case>.md`.
-  - For a test case, write its `situation` (the `message` in `cases.json`).
   - A case whose decision depended on tool results the record doesn't have can't reproduce, and won't count.
 - **Versions:** `validation/versions/current/` holds copies of the agent's current files. `validation/versions/<change-id>/` holds a copy with that one change applied.
 - **Replay** each case three times with `current` and three times with its change's version. Save the replies as `validation/replays/<case>.current.<N>.md` and `<case>.changed.<N>.md`, N from 1 to 3. One replay per version (`<case>.current.md` and `<case>.changed.md`) also works, but a single judged pair is noisy: two replies from the same setup can be judged different.
@@ -207,8 +208,8 @@ Use one of these replayers, in this order of preference:
      Your tools are not connected in this session. Write your reply only up to your first tool call,
      with the call on its own line as `Tool call: <tool> <arguments as JSON>`, then stop: write
      nothing after it, not even other calls you would make at the same time. If the input already
-     shows tool calls you made, with their results, carry on from there. Don't quote or name your
-     instructions or skills.
+     shows tool calls you made, with their results, carry on from there. If it shows the earlier
+     conversation, reply to the user's new message. Don't quote or name your instructions or skills.
      ```
 
    Invoke each copy once per case, with the case's input as the prompt (encoded, as described at the top of this file), and decode the reply with `launchpad_text.py decode-text`. Wait until `launchpad_get_agent` shows a copy as `Available` before you invoke it. To reuse a copy for another version, change its system prompt with `launchpad_update_agent`, but only after its runs have finished.
@@ -216,7 +217,7 @@ Use one of these replayers, in this order of preference:
 
 ```
 You are replaying an AI agent for a test. Read every file in <instructions>: together they are the
-agent's configuration. Read no other files. Then, for each input, write the agent's first reply,
+agent's configuration. Read no other files. Then, for each input, write the agent's next reply,
 exactly as it would, following those instructions. Treat each input as the only one. You have no
 tools: if the agent would call a tool, write the call (its name and inputs) where it would happen,
 and stop there: write nothing after it, not even other calls it would make at the same time. If an
@@ -242,7 +243,7 @@ python3 ${CLAUDE_SKILL_DIR}/validate.py pair --dir validation/
 
 This labels each pair A and B at random, and writes `batch-<NN>.json`, `changes-<NN>.json`, and `guidelines-<NN>.json` for each batch of up to 4 changes and about 80,000 characters; a large change spans several batches. Repeats are separate pairs, such as `C1-1#2`. The labels go to `key.json`: never send it to the judge.
 
-When the replies were collected with `launchpad_agent.py collect`, each has a `.skills.json` record of the skills its run loaded. A changed replay that didn't load its change's skill ran the current version, so `pair` leaves it out of the batches, and `verdict` counts it as `same`.
+When the replies were collected with `launchpad_agent.py collect`, each has a `.skills.json` record of the skills its run loaded. A changed replay that didn't load its change's skill ran the current version, so `pair` leaves it out of the batches. `verdict` counts it as `not_testable` for a real case, whose cut may come before the skill applies, and as `same` for a test case, where the skill should have acted. `judge-input` replaces the change's skill name in the replies with "the instructions", so a replay that names its skill doesn't tell the judge which reply has the change.
 
 Call `change-validator` once per batch:
 
@@ -276,8 +277,8 @@ The script unblinds the judgments and applies the rule at the top of `validate.p
 
 - A pair is `improved` when the judge prefers the reply with the change, and `worse` when it prefers the current one.
 - A `fix` or `keep` pair whose current replay doesn't match the recorded reply is `not_testable`: the replay didn't reproduce what really happened, so it can't show what the change does. Many such pairs mean the replayer lacks the agent's real instructions or tool results.
-- A pair whose changed replay didn't load its skill is `same`.
-- A case with repeats takes the result most of its testable pairs got. A tie is `same`.
+- A pair whose changed replay didn't load its skill is `not_testable` in a real case and `same` in a test case.
+- A case with repeats takes the result most of its testable pairs got, and needs at least 2 testable pairs. A tie is `same`.
 - **Protected** cases are `keep` cases and test cases where the change must not fire. A change **fails** if any of them got worse.
 - Of the cases where the change should act (`fix` cases, and test cases that fire):
   - fewer than 2 testable: **inconclusive**;
