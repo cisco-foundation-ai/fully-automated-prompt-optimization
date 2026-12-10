@@ -15,7 +15,8 @@ An agent's work doesn't come with ratings, so the feedback comes from what happe
 
 - a ticket the agent opened is closed as a false positive;
 - an alert it closed is reopened as a real incident;
-- a user replies "wrong, it's X";
+- a user replies "wrong, it's X", or asks the same question again;
+- a reply reports results from a search that failed or never ran;
 - someone approves or denies a tool call it asked to make.
 
 ```
@@ -85,7 +86,9 @@ without it. It stops for you twice:
 
 - **Where are outcomes recorded?** The audit log holds the agent's runs, follow-up turns, and approval
   decisions. It doesn't hold outcomes recorded elsewhere, such as ticket status, a notable's disposition, or
-  an analyst's note. Point Claude to them: they are most of what the agents learn from.
+  an analyst's note. Point Claude to them if there are any: for an agent triggered by alerts or
+  schedules, they are most of what the agents learn from. For a chat agent, the conversation and its tool
+  calls are often enough.
 - **Which edits to apply?** Claude shows you the proposal's review and each edit's validation verdict, and
   applies only what you approve. It backs up the agent first, checks that the change landed exactly, and can
   roll it back.

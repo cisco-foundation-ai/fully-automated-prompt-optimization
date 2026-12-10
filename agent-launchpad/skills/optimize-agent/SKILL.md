@@ -54,11 +54,11 @@ For a Launchpad agent. The audit log's records are described in `INPUTS.md`, "Pu
 4. **Plan:** `audit_episodes.py plan`. It picks up to 100 sessions (`--max`), keeping failures, human decisions and follow-ups, and writes one search per page.
 5. **Run each page's search** (`audit/page-NN.spl`, `row_limit` 1000), and save each reply as `audit/page-NN.json`.
 6. **Build:** `audit_episodes.py build`. Rerun any page it reports as missing.
-7. **Add the outcomes.** The records hold follow-up turns, approval decisions and failed runs, but not outcomes recorded elsewhere, such as a ticket's status or an analyst's note. Ask the user where outcomes are recorded, search for them, and add each one to its episode under `Later:`, with its source. Without outcomes, the Observer has little to learn from.
+7. **Add the outcomes.** The records hold follow-up turns, approval decisions and failed runs, but not outcomes recorded elsewhere, such as a ticket's status or an analyst's note. Ask the user where outcomes are recorded, search for them, and add each one to its episode under `Later:`, with its source. For an agent triggered by alerts or schedules, outcomes are most of the evidence. For a chat agent, the follow-up turns and tool calls are often enough: if the user has no outcomes to add, carry on without them.
 
 ## 3. Observe
 
-Run `audit_episodes.py observer-inputs`. Send each `agent-inputs/observer-NN.fw.txt` to `episode-observer`; the calls can run in parallel. Collect the outputs with `outputs-spl` and `collect` (`INPUTS.md`, "Calling the agents").
+Run `audit_episodes.py observer-inputs`. Send each `agent-inputs/observer-NN.fw.txt` to `episode-observer`; the calls can run in parallel. Collect the outputs with `outputs-spl` and `collect` (`INPUTS.md`, "Calling the agents"). Show the user each output's `summary`, if it has one: it says how each episode went and what needs a person's attention.
 
 - **Episodes from elsewhere:** send up to about 10 per call, after the `<target_agent>` block (`INPUTS.md`, section 1).
 - **An output lists episodes under `not_analyzed`:** send those again in a separate call.

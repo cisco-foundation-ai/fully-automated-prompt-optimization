@@ -8,6 +8,8 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Unreleased
 
+- `optimize-agent`: outcomes recorded outside the audit log are optional for a chat agent, and Claude
+  shows each Episode Observer output's summary.
 - `optimize-agent`: `validate.py pick` writes each case's replay input, cutting a real case at the turn its
   lessons judge, with the earlier conversation before it. A real case whose changed replay didn't load its
   skill is not testable, a case with repeats needs at least 2 testable pairs, and `judge-input` replaces a
