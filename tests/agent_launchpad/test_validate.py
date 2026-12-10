@@ -191,3 +191,141 @@ def test_pair_splits_a_large_change_across_batches(tmp_path, run_script):
     judged = [c["case"] for b in batches for c in json.loads(b.read_text(encoding="utf-8"))["cases"]]
     assert sorted(judged) == sorted(json.loads((tmp_path / "val" / "key.json").read_text(encoding="utf-8")))
     assert all((tmp_path / "val" / b.name.replace("batch", "changes")).is_file() for b in batches)
+
+
+LAUNCHPAD_EPISODE = """Launchpad agent: Helper
+Session: e3
+
+[2026-12-01T10:00:00Z] run 1, input:
+Check host h1 for anomalies.
+
+[2026-12-01T10:00:05Z] run 1, tool calls (results are not recorded):
+- splunk_run_query {"query": "search host=h1"}: success
+
+[2026-12-01T10:00:09Z] run 1, agent:
+Host h1 looks normal over the last day.
+
+[2026-12-01T10:05:00Z] run 2, input:
+Now build an alert for h1 latency.
+
+[2026-12-01T10:05:09Z] run 2, agent:
+Here is the alert: it refits the model on the last ten minutes every run.
+
+[2026-12-01T10:09:00Z] run 3, input:
+No: refitting on ten minutes throws away the history. Train once and apply.
+
+[2026-12-01T10:09:09Z] run 3, agent:
+Understood, here is the fit-into and apply version.
+"""
+
+
+def write_launchpad_run(tmp_path, quotes):
+    """One fix episode in audit_episodes.py's format, whose lesson quotes the given text."""
+    write_run(tmp_path)
+    (tmp_path / "episodes" / "e3.md").write_text(LAUNCHPAD_EPISODE, encoding="utf-8")
+    (tmp_path / "catalog.json").write_text(
+        json.dumps({"guidelines": [{"id": "G1", "evidence": {"lessons": ["e3:L1"]}}]}), encoding="utf-8"
+    )
+    (tmp_path / "obs.json").write_text(
+        json.dumps(
+            {
+                "episodes": [
+                    {"episode_id": "e3", "lessons": [{"id": "e3:L1", "type": "failure", "evidence": quotes}]}
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def pick(tmp_path, run_script):
+    return run_script(
+        "validate.py",
+        "pick",
+        "--proposal",
+        "proposal.json",
+        "--catalog",
+        "catalog.json",
+        "--observations",
+        "obs.json",
+        "--episodes",
+        "episodes",
+        "--out",
+        "val",
+    )
+
+
+@pytest.mark.parametrize(
+    "quotes, turn",
+    [
+        (["it refits the model on the last ten minutes every run"], 2),  # in the reply: that turn
+        (["refitting on ten minutes throws away the history"], 2),  # in a correction: the reply before
+        (["Host h1 looks normal over the last day."], 1),
+        (["nothing like this appears anywhere"], 1),  # no match: the first turn
+    ],
+)
+def test_pick_cuts_a_real_case_at_the_turn_its_lessons_judge(tmp_path, run_script, quotes, turn):
+    write_launchpad_run(tmp_path, quotes)
+    pick(tmp_path, run_script)
+    case = json.loads((tmp_path / "val" / "cases.json").read_text(encoding="utf-8"))["cases"][0]
+    assert case["kind"] == "fix" and case["turn"] == turn
+    text = (tmp_path / "val" / "inputs" / "C1-1.md").read_text(encoding="utf-8")
+    if turn == 1:
+        assert text.strip() == "Check host h1 for anomalies."
+    else:
+        assert text.startswith("Earlier in this conversation:")
+        assert "You: Host h1 looks normal" in text and text.rstrip().endswith("an alert for h1 latency.")
+        assert "refits the model" not in text  # the replayed turn's own reply stays out
+    assert '"' not in (tmp_path / "val" / "inputs" / "C1-1.fw.txt").read_text(encoding="utf-8")
+
+
+def test_pick_writes_test_inputs_and_lists_episodes_it_cannot_cut(tmp_path, run_script):
+    write_run(tmp_path)
+    result = pick(tmp_path, run_script)
+    assert "cut by hand: C1-1, C1-2" in result.stdout
+    inputs = tmp_path / "val" / "inputs"
+    assert not (inputs / "C1-1.md").exists()
+    assert (inputs / "C1-3.md").read_text(encoding="utf-8").strip() == "User: check host h1"
+
+
+def test_a_real_case_whose_changed_replay_did_not_load_its_skill_is_not_testable(tmp_path, run_script):
+    pick_and_replay(tmp_path, run_script, file="skill:host-lookup")
+    replays = tmp_path / "val" / "replays"
+    for case in ("C1-1", "C1-3"):
+        (replays / f"{case}.changed.md.skills.json").write_text("[]", encoding="utf-8")
+    run_script("validate.py", "pair", "--dir", "val", "--seed", "3")
+    judge(tmp_path, {})
+    cases = {c["case"]: c for c in verdict(tmp_path, run_script)["cases"]}
+    assert cases["C1-1"]["result"] == "not_testable" and "can't test it" in cases["C1-1"]["note"]
+    assert cases["C1-3"]["result"] == "same"  # a test case: the skill should have acted and didn't
+
+
+def test_a_case_with_repeats_needs_two_testable_pairs(tmp_path, run_script):
+    pick_and_replay(tmp_path, run_script, repeats=3)
+    run_script("validate.py", "pair", "--dir", "val", "--seed", "3")
+    judge(tmp_path, {"C1-3#1": "improved", "C1-3#2": "cannot_tell", "C1-3#3": "cannot_tell"})
+    cases = {c["case"]: c for c in verdict(tmp_path, run_script)["cases"]}
+    assert cases["C1-3"]["result"] == "not_testable"
+
+
+def test_judge_input_marks_the_turn_and_hides_the_skill_name(tmp_path, run_script):
+    write_launchpad_run(tmp_path, ["it refits the model on the last ten minutes every run"])
+    proposal = json.loads((tmp_path / "proposal.json").read_text(encoding="utf-8"))
+    proposal["changes"][0]["file"] = "skill:alert-baselines"
+    (tmp_path / "proposal.json").write_text(json.dumps(proposal), encoding="utf-8")
+    pick(tmp_path, run_script)
+    replays = tmp_path / "val" / "replays"
+    replays.mkdir()
+    for case in ("C1-1", "C1-2", "C1-3", "C1-4"):
+        (replays / f"{case}.current.md").write_text("Here is the alert.", encoding="utf-8")
+        (replays / f"{case}.changed.md").write_text(
+            "Following the `alert-baselines` skill, I train once. Tool call: splunk_run_query {}",
+            encoding="utf-8",
+        )
+    run_script("validate.py", "pair", "--dir", "val", "--seed", "3")
+    result = run_script("validate.py", "judge-input", "--dir", "val", "--batch", "1")
+    text = (tmp_path / "val" / "judge-input-01.txt").read_text(encoding="utf-8")
+    replies = text.split("</episode>", 1)[1]
+    assert 'kind="fix" turn="2"' in text
+    assert "alert-baselines" not in replies and "Following the instructions, I train once." in replies
+    assert "replaced" in result.stdout

@@ -116,9 +116,9 @@ Everything a run reads and writes stays in a run folder, `runs/<run-name>/`, in 
 
 ## Limits
 
-- **Only the first reply is replayed,** and Launchpad's records keep no tool results. When an agent starts with
-  a discovery search, the replay can stop before the step an edit changes. Proposer test cases that supply
-  tool results cover that gap.
+- **One reply per case is replayed,** at the turn its lessons judge, and Launchpad's records keep no tool
+  results. When that reply starts with a discovery search, the replay can stop before the step an edit
+  changes. Proposer test cases that supply tool results cover that gap.
 - **Replays are noisy.** Two replies from the same setup can still be judged different. Three replays per case
   and a majority vote reduce that, but read the verdicts alongside the evidence, and roll out `trial` changes
   separately.
