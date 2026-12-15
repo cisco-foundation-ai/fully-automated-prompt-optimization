@@ -32,7 +32,7 @@ An argument in a plan named `<x>_file` means: pass that file's exact content as 
 
 ```
 runs/<run-name>/
-  setup/           create-spec arguments, smoke-test inputs and replies
+  setup/           connections.json (the LLM connections), create-spec arguments, smoke-test inputs and replies
   target/          the target agent: agent.json (backup), system_prompt.md, task_prompt.md, skills/, tools.md,
                    observer_header.md, proposer_surfaces.md
   audit/           sessions.json, exclude.json, plan.json, page-NN.spl (searches), page-NN.json (their replies)
@@ -47,8 +47,9 @@ runs/<run-name>/
 
 | Command | Reads | Writes or does |
 |---|---|---|
-| `create-spec --role R --template T --out F` | `T`, the role's saved `launchpad_get_template` reply | `F`: the `launchpad_create_agent` arguments, and `F.system_prompt.md`. It refuses another role's template. |
-| `check --role R --agent F [--agent-name N] --template T` | a `launchpad_get_agent` reply, or a `launchpad_list_agents` reply with `--agent-name`; and `T`, the role's saved template | A report, with exit code 1 if anything is wrong: a stale prompt, a short timeout, tools, skills, knowledge bases or a response schema attached, not `Available`, max tokens too low, or variability 0 with reasoning on |
+| `connections --reply F` | a saved `launchpad_list_llm_connections` reply | Each connection's settings, with problems (max tokens below 32,000, variability 0 with reasoning on, a request timeout under 600 s) and notes (an untested model or variability), then the connection that fits each agent (`INPUTS.md`, "LLM connections"). If one has none, the settings to create it in the UI, and exit code 1. |
+| `create-spec --role R --template T --out F [--connection N --connections C]` | `T`, the role's saved `launchpad_get_template` reply; `C`, the saved connections, to fill in connection `N`'s provider and model | `F`: the `launchpad_create_agent` arguments, and `F.system_prompt.md`. It refuses another role's template. |
+| `check --role R --agent F [--agent-name N] --template T [--connections C]` | a `launchpad_get_agent` reply, or a `launchpad_list_agents` reply with `--agent-name`; `T`, the role's saved template; and `C`, the saved connections, for the settings the agent takes from its connection | A report, with exit code 1 if anything is wrong: a stale prompt, a short timeout, tools, skills, knowledge bases or a response schema attached, not `Available`, max tokens too low, variability 0 with reasoning on, or a request timeout under 600 s. Notes, which don't fail it: a model or reasoning effort other than the tested one. |
 | `smoke-input --role R --out F` | `smoke/<role>.txt` | `F`: a tiny real input, encoded |
 | `smoke-check --role R --reply F` | the test run's reply: the bare text, or the saved `launchpad_get_run_result` reply | OK, or what's wrong: the model call failed, the reply was cut off (raise max tokens), the JSON is broken, or the schema is old |
 | `target --agent F [--agent-name N] --skills F... --out target/` | `launchpad_get_agent` (or `launchpad_list_agents` with `--agent-name`), and `launchpad_get_skill` or `launchpad_list_skills` replies | The target's files, the Observer and Proposer input blocks, and a backup of its settings in `agent.json` |

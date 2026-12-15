@@ -34,10 +34,18 @@ episodes ──▶ Episode Observer ──▶ Guideline Synthesizer ──▶ Ha
 - **The four agent templates published on your Launchpad stack:** `RSI Subagent Episode Observer`,
   `RSI Subagent Guideline Synthesizer`, `RSI Subagent Harness Proposer`, and `RSI Subagent Change Validator`.
 - **A Splunk role** that can search the `_audit` index, and edit rights on the agents you want to improve.
-- **A dedicated LLM connection** in Launchpad for the four agents: a strong model, max tokens 64000,
-  reasoning effort High, and response variability 1. The MCP tools can't set LLM settings per agent, so the
-  agents take them from the connection. Reasoning models reject variability 0: their runs then fail while
-  still reporting Completed.
+- **Two dedicated LLM connections** in Launchpad for the four agents, which take their LLM settings from
+  their connection. The MCP tools can't set them per agent. Both connections use OpenAI gpt-6.1-sol, max
+  tokens 64000, response variability 1, and a request timeout of 600 s. They differ only in reasoning effort:
+
+  | Connection | Reasoning effort | Agents |
+  |---|---|---|
+  | Medium | Medium | EpisodeObserver, GuidelineSynthesizer |
+  | High | High | HarnessProposer, ChangeValidator |
+
+  This is the tested setup; Claude checks your connections against it during setup. Variability 0 fails with
+  reasoning on, even though the run reports Completed. The tests behind these settings are in
+  [`INPUTS.md`](skills/optimize-agent/INPUTS.md#llm-connections).
 
 ## Install
 
@@ -71,7 +79,8 @@ return large JSON:
 
 Ask Claude: "Set up the agent optimization agents." Once per stack, it:
 
-1. asks which LLM connection to use;
+1. checks your LLM connections against the tested settings, recommends one for each agent, and gives you the
+   exact settings for any connection you still need to create in the UI;
 2. looks up the four templates by name;
 3. creates EpisodeObserver, GuidelineSynthesizer, HarnessProposer and ChangeValidator from them, asking first;
 4. checks each agent's prompt and settings, and runs a small test on each.

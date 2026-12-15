@@ -28,15 +28,29 @@ Four Launchpad agents do the analysis. You pass data between them, run the scrip
 
 ## 0. Set up the four agents
 
-Do this once per stack. Skip it if `check` passes for all four.
+Do this once per stack. If all four agents exist and `check --connections` passes for each (step 3), skip the rest, but show the user any notes it prints.
 
-1. **Pick the connection.** Ask the user which LLM connection to use (`launchpad_list_llm_connections`). It should be a dedicated connection: a strong model, max tokens 64000, and response variability 1 if reasoning is on.
+1. **Choose the LLM connections.** Each agent takes its LLM settings from its connection: the MCP tools can't set them per agent. The tested setup is two connections that differ only in reasoning effort (`INPUTS.md`, "LLM connections"):
+
+   | Connection | Reasoning effort | Agents |
+   |---|---|---|
+   | Medium, such as `rsi_subagents_medium` | Medium | EpisodeObserver, GuidelineSynthesizer |
+   | High, such as `rsi_subagents_high` | High | HarnessProposer, ChangeValidator |
+
+   Both: provider OpenAI, model gpt-6.1-sol, max tokens 64000, response variability 1, request timeout 600 s.
+
+   1. Save `launchpad_list_llm_connections` as `setup/connections.json`, and run `launchpad_agent.py connections --reply setup/connections.json`. It checks each connection against these settings and names the one that fits each agent.
+   2. Show the user the report and the recommendation. If no connection fits an agent, give the user the settings above for the missing connection: they create it in the Launchpad UI, because no MCP tool can. Then save the list again and rerun `connections`.
+   3. Call `launchpad_test_llm_connection` on each connection you'll use.
+   4. Confirm with the user which connection each agent uses. If they choose otherwise, say what's untested:
+      - **Another model:** these agents are tested only on gpt-6.1-sol. Run the smoke tests (step 5), then check the first real outputs closely.
+      - **One connection for all four:** after creating the agents, the user sets EpisodeObserver and GuidelineSynthesizer to Medium in each agent's LLM settings in the UI. An agent's own settings override its connection's.
 2. **Get the four templates.** Call `launchpad_get_template` with each template's exact name, and save each reply: `RSI Subagent Episode Observer`, `RSI Subagent Guideline Synthesizer`, `RSI Subagent Harness Proposer`, and `RSI Subagent Change Validator`. Look them up by name, not in `launchpad_list_templates`: that tool returns only the catalog's first page, so a template can exist without appearing there. The templates are the source of the agents' prompts: use them as they are. If `launchpad_get_template` doesn't find one, stop and tell the user which: the templates must be published on their stack, and this skill doesn't carry the prompts.
-3. **Check each agent that exists.** Save `launchpad_list_agents`, and run `launchpad_agent.py check --agent <saved> --agent-name <name> --template <its saved template>` for each role whose agent is there. Fix what it reports with `launchpad_update_agent`.
+3. **Check each agent that exists.** Save `launchpad_list_agents`, and run `launchpad_agent.py check --agent <saved> --agent-name <name> --template <its saved template> --connections setup/connections.json` for each role whose agent is there. Fix what it reports with `launchpad_update_agent`. To move an agent to its recommended connection, pass `llm_connection_name`, after asking: the agent then takes all its LLM settings from that connection, replacing any it had set itself. A note that the reasoning effort isn't the tested one is the user's call: show it to them.
 4. **Create each one that doesn't.**
-   1. Run `launchpad_agent.py create-spec --template <its saved template>`.
+   1. Run `launchpad_agent.py create-spec --template <its saved template> --connection <its connection> --connections setup/connections.json`.
    2. Call `launchpad_create_agent` with those arguments.
-   3. Once `launchpad_get_agent` shows `Available`, run `check --template <its saved template>`.
+   3. Once `launchpad_get_agent` shows `Available`, run `check --template <its saved template> --connections setup/connections.json`.
 5. **Smoke-test each agent.** Run `smoke-input`, invoke the agent with it, save its reply (`launchpad_get_run_result`), and run `smoke-check`. A reply that's cut off means the connection's max tokens is too low.
 
 ## 1. Gather the target

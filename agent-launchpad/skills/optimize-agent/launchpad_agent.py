@@ -12,14 +12,19 @@ results. Arguments named *_file in a plan are files whose exact content you pass
 (system_prompt_file -> system_prompt).
 
 Setup, once per stack:
+    launchpad_agent.py connections --reply FILE
+        each LLM connection (a saved launchpad_list_llm_connections reply) against the tested settings, and
+        the one each agent should use; exit 1 if an agent has none
     launchpad_agent.py create-spec --role ROLE --template FILE --out FILE
                                    [--connections FILE --connection NAME]
                                    [--timeout 900] [--name NAME] [--description TEXT]
         launchpad_create_agent arguments for one of the four agents, from its Launchpad template (a saved
         launchpad_get_template reply)
-    launchpad_agent.py check --role ROLE --agent FILE --template FILE [--timeout 900] [--min-max-tokens 32000]
+    launchpad_agent.py check --role ROLE --agent FILE --template FILE [--connections FILE]
+                             [--timeout 900] [--min-max-tokens 32000]
         check a deployed agent (launchpad_get_agent reply): current prompt, the timeout, no tools or skills,
-        Available, and LLM settings that won't cut its output off
+        Available, and LLM settings that won't cut its output off or fail; with --connections, also the
+        settings it takes from its connection, and its reasoning effort against the tested one
     launchpad_agent.py smoke-input --role ROLE --out FILE     a tiny test input, encoded for invoke_agent
     launchpad_agent.py smoke-check --role ROLE --reply FILE   check the test run's reply
 
@@ -92,6 +97,20 @@ ROLES = {
 SKILL_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 XML_TAG = re.compile(r"</?[A-Za-z][A-Za-z0-9_.:-]*(\s[^<>]*)?/?>")
 MAX_TIMEOUT = 900  # Launchpad's limit for agent_timeout, in seconds
+
+# The tested LLM settings (INPUTS.md, "LLM connections"): one model, two connections that differ only in
+# reasoning effort.
+TESTED_MODEL = "gpt-6.1-sol"
+REASONING = {
+    "episode-observer": "medium",
+    "guideline-synthesizer": "medium",
+    "harness-proposer": "high",
+    "change-validator": "high",
+}
+MIN_REQUEST_TIMEOUT = 600  # seconds; Synthesizer and Proposer calls have taken up to about 6 minutes
+CONNECTION_SETTINGS = (
+    f"model {TESTED_MODEL} (OpenAI), max tokens 64000, response variability 1, request timeout 600 s"
+)
 
 
 def load(path):
@@ -254,6 +273,88 @@ def walk_dicts(x):
             yield from walk_dicts(v)
 
 
+def load_connections(path):
+    """LLM connections (name -> settings) from a saved launchpad_list_llm_connections reply."""
+    found = {}
+    for c in walk_dicts(load(path)):
+        if c.get("name") and isinstance(c.get("llm_params"), dict):
+            p = c["llm_params"]
+            found[c["name"]] = {
+                "connection_name": c["name"],
+                "provider": c.get("provider"),
+                "model": c.get("model"),
+                "reasoning_effort": p.get("reasoning_effort"),
+                "max_tokens": p.get("max_tokens"),
+                "response_variability": p.get("response_variability"),
+                "request_timeout": (c.get("connection_details") or {}).get("request_timeout"),
+            }
+    return found
+
+
+def llm_findings(s, role=None, min_max_tokens=32000):
+    """Problems (runs that fail or get cut off) and notes (untested settings) for one set of LLM settings.
+
+    With a role, also note a reasoning effort other than the one that role was tested with.
+    """
+    problems, notes = [], []
+    effort = str(s.get("reasoning_effort") or "").lower()
+    if s.get("max_tokens") is not None and int(s["max_tokens"]) < min_max_tokens:
+        problems.append(f"max tokens {s['max_tokens']}: outputs run to about 27,000 tokens; use 64,000")
+    variability = s.get("response_variability")
+    if variability is not None and effort not in ("", "none") and float(variability) != 1:
+        if float(variability) == 0:
+            problems.append(
+                "response variability 0 with reasoning on: such runs fail but still say Completed; set "
+                "variability to 1"
+            )
+        else:
+            notes.append(f"response variability {variability} with reasoning on: only 1 is tested")
+    if s.get("request_timeout") is not None and int(s["request_timeout"]) < MIN_REQUEST_TIMEOUT:
+        problems.append(
+            f"request timeout {s['request_timeout']} s: calls have taken up to about 6 minutes; use "
+            f"{MIN_REQUEST_TIMEOUT}"
+        )
+    if s.get("model") and s["model"] != TESTED_MODEL:
+        notes.append(f"model {s['model']}: not tested with these agents (tested: {TESTED_MODEL})")
+    if role and effort and effort != REASONING[role]:
+        notes.append(f"reasoning effort {effort}: this agent was tested at {REASONING[role]}")
+    return problems, notes
+
+
+def connections(args):
+    """Report each LLM connection against the tested settings, and which one each agent should use."""
+    found = load_connections(args.reply)
+    if not found:
+        sys.exit(f"{args.reply}: no LLM connections in it; save the launchpad_list_llm_connections reply")
+    fits = {}
+    for name, s in found.items():
+        problems, notes = llm_findings(s)
+        effort = str(s.get("reasoning_effort") or "none").lower()
+        print(
+            f"{name}: {s['provider']} {s['model']}, reasoning {effort}, max tokens {s['max_tokens']}, "
+            f"variability {s['response_variability']}, request timeout {s['request_timeout']} s"
+        )
+        for p in problems:
+            print("  PROBLEM:", p)
+        for n in notes:
+            print("  note:", n)
+        if not problems and not notes:
+            fits.setdefault(effort, []).append(name)
+    print("\nConnection for each agent:")
+    missing = []
+    for role, effort in REASONING.items():
+        names = fits.get(effort)
+        if not names:
+            missing.append(effort)
+        print(f"  {ROLES[role][0]} (reasoning {effort}): " + (" or ".join(names) if names else "none fits"))
+    for effort in dict.fromkeys(missing):
+        print(
+            f"\nCreate a connection in the Launchpad UI with reasoning effort {effort.capitalize()}, "
+            f"{CONNECTION_SETTINGS}."
+        )
+    sys.exit(1 if missing else 0)
+
+
 def check(args):
     """Report what is wrong with a deployed agent; exit 1 if anything is."""
     _, _, schema, _, _ = ROLES[args.role]
@@ -286,27 +387,27 @@ def check(args):
     if a.get("structured_output"):
         problems.append("has a structured output schema: remove it (the prompt defines the JSON)")
     llm = a.get("llm") or {}
-    if llm.get("max_tokens") is None:
+    # Settings the agent doesn't set itself come from its connection.
+    conn = load_connections(args.connections).get(llm.get("connection_name")) if args.connections else None
+    if args.connections and conn is None:
+        notes.append(f"connection {llm.get('connection_name')!r} isn't in {args.connections}")
+    s = dict(conn or {}, **{k: v for k, v in llm.items() if v is not None})
+    if s.get("max_tokens") is None:
         notes.append(
             f"max tokens come from connection {llm.get('connection_name')!r}: it must allow at least "
-            f"{args.min_max_tokens:,} (64,000 recommended), or outputs get cut off"
+            f"{args.min_max_tokens:,} (64,000 recommended), or outputs get cut off; pass --connections "
+            "to check"
         )
-    elif int(llm["max_tokens"]) < args.min_max_tokens:
-        problems.append(f"max tokens {llm['max_tokens']}: outputs run to about 27,000 tokens; use 64,000")
-    effort = str(llm.get("reasoning_effort") or "").lower()
-    if (
-        llm.get("response_variability") is not None
-        and float(llm["response_variability"]) == 0
-        and effort not in ("", "none")
-    ):
-        problems.append(
-            "response variability 0 with reasoning on: such runs fail but still say Completed; set "
-            "variability to 1"
-        )
+    found, untested = llm_findings(s, args.role, args.min_max_tokens)
+    problems += found
+    notes += untested
     print(
         f"{a.get('agent_name')} ({args.role}): " + ("OK" if not problems else f"{len(problems)} problem(s)")
     )
-    print(f"  connection {llm.get('connection_name')} / {llm.get('model')}, timeout {timeout} s")
+    print(
+        f"  connection {llm.get('connection_name')} / {llm.get('model')}, reasoning "
+        f"{str(s.get('reasoning_effort') or '?').lower()}, timeout {timeout} s"
+    )
     for p in problems:
         print("  PROBLEM:", p)
     for n in notes:
@@ -852,6 +953,9 @@ def main():
     )
     template = dict(required=True, help="a saved launchpad_get_template reply for the role's template")
 
+    cn = sub.add_parser("connections", help="the LLM connection each of the four agents should use")
+    cn.add_argument("--reply", required=True, help="a saved launchpad_list_llm_connections reply")
+
     s = sub.add_parser("create-spec", help="launchpad_create_agent arguments for one of the four agents")
     s.add_argument("--role", **role)
     s.add_argument(
@@ -885,7 +989,11 @@ def main():
         "--min-max-tokens",
         type=int,
         default=32000,
-        help="the least max tokens to accept, when the agent sets its own (default 32000)",
+        help="the least max tokens to accept (default 32000)",
+    )
+    c.add_argument(
+        "--connections",
+        help="a saved launchpad_list_llm_connections reply: the settings the agent takes from its connection",
     )
 
     si = sub.add_parser("smoke-input", help="write a tiny test input for one agent, encoded")
@@ -951,6 +1059,7 @@ def main():
 
     args = ap.parse_args()
     {
+        "connections": connections,
         "create-spec": create_spec,
         "check": check,
         "smoke-input": smoke_input,
