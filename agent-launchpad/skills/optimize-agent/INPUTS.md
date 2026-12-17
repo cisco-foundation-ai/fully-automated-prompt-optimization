@@ -12,7 +12,7 @@ Only the proposer cares what may change. The observer and the synthesizer always
 
 Contents:
 
-- [Calling the agents on Splunk Agent Launchpad](#calling-the-agents-on-splunk-agent-launchpad)
+- [Calling the agents on Splunk Agent Launchpad](#calling-the-agents-on-splunk-agent-launchpad) · [LLM connections](#llm-connections)
 - [Pulling episodes from the audit log](#pulling-episodes-from-the-audit-log)
 - [1. Episode Observer](#1-episode-observer) · [2. Guideline Synthesizer](#2-guideline-synthesizer) · [3. Harness Proposer](#3-harness-proposer)
 - [4. Validation: replay, then judge](#4-validation-replay-then-judge)
@@ -38,13 +38,36 @@ On Launchpad, the four agents are named `EpisodeObserver`, `GuidelineSynthesizer
   - It doubles every backslash, such as the `\n` escapes in JSON or a regex in SPL.
 
   Until that's fixed, run `python3 ${CLAUDE_SKILL_DIR}/launchpad_text.py encode <in> <out>` on each prompt. It swaps `"`, `{`, `}`, `\` for the look-alikes `＂`, `｛`, `｝`, `＼`. To restore an agent's JSON reply, run `launchpad_text.py decode-json <in> <out>`, which maps them back inside its strings. For a replay reply, which is plain text, run `decode-text`.
-- **Settings come from the LLM connection.** The MCP tools can't set an agent's max tokens, response variability, or reasoning effort, so the four agents use a dedicated connection, set up by the user in the UI:
-  - a strong model;
-  - max tokens 64000 (outputs run to about 27,000 tokens);
-  - response variability 1 whenever reasoning is on. Reasoning models and extended thinking reject 0, and the run then reports `Completed` with the error as its reply.
-
-  One connection gives all four the same reasoning effort. The tested runs used Medium for the Observer and High for the other three, so choose High, or test Medium first. `create-spec` sets the rest (a 900 s timeout, no tools, no skills), and `check` confirms it on a deployed agent.
+- **Settings come from the LLM connection:** see [LLM connections](#llm-connections).
+- **A long call can drop.** On OpenAI, a long call sometimes ends in `run_failure` with "peer closed connection without sending complete message body", at times only after the 900 s timeout. Send it once more.
 - **No tool deletes an agent.** Delete replay copies (section 4) in the UI when you're done.
+
+## LLM connections
+
+Each agent takes its max tokens, response variability, reasoning effort and request timeout from its LLM connection, because the MCP tools can't set them per agent. Settings an agent sets for itself in the UI override its connection's. `create-spec` sets the rest (a 900 s timeout, no tools, no skills), and `check` confirms them on a deployed agent.
+
+**The tested setup** is two connections to one model, OpenAI gpt-6.1-sol, that differ only in reasoning effort. `launchpad_agent.py connections` checks a stack's connections against it.
+
+| Agent | Connection | Reasoning effort | Measured |
+|---|---|---|---|
+| EpisodeObserver | Medium | Medium | 78 to 98 s per call of 4 or 5 episodes |
+| GuidelineSynthesizer | Medium | Medium | 142 s for 35 lessons. At High, two calls dropped, after 8 and 11 minutes. |
+| HarnessProposer | High | High | 150 to 340 s per call. Medium isn't tested. |
+| ChangeValidator | High | High | 44 to 188 s per batch, with no dropped calls. Medium isn't tested. |
+
+Both connections:
+
+- **Max tokens 64000.** Outputs run to about 27,000 tokens, and a 2,000 limit cuts them off.
+- **Response variability 1.** With reasoning on, 0 fails: OpenAI's reasoning models reject it, and so does Claude's extended thinking. The run still reports `Completed`, with the error as its reply.
+- **Request timeout 600 s.** Synthesizer and Proposer calls have taken up to about 6 minutes, so 200 s is too short.
+
+**One connection for all four** also works: make it High, then set EpisodeObserver and GuidelineSynthesizer to Medium in each agent's own LLM settings in the UI. `check --connections` reads both.
+
+**Not tested:**
+
+- **Other models.** The Observer was tried on gpt-6-luna. It was faster on two of three calls, but 2 of its 26 lessons contradicted the episodes, and it missed problems that gpt-6.1-sol found.
+- **Medium** for the Proposer and the Validator.
+- **Other stacks and targets.** All these results come from one Launchpad stack, improving one chat agent from 14 episodes, in December 2026.
 
 ## Pulling episodes from the audit log
 

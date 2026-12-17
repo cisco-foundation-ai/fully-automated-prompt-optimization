@@ -106,6 +106,71 @@ def test_check_passes_a_matching_agent_and_flags_a_stale_prompt_and_tools(tmp_pa
     assert result.returncode == 1 and "prompt" in result.stdout and "tools" in result.stdout.lower()
 
 
+def connection(name, effort, model="gpt-6.1-sol", max_tokens=64000, variability=1, request_timeout=600):
+    return {
+        "name": name,
+        "provider": "OpenAI",
+        "model": model,
+        "connection_details": {"request_timeout": request_timeout},
+        "llm_params": {
+            "response_variability": variability,
+            "max_tokens": max_tokens,
+            "reasoning_effort": effort,
+        },
+    }
+
+
+def connection_list(tmp_path, *conns):
+    return save(tmp_path, "connections.json", {"results": [{"data": list(conns), "status": "success"}]})
+
+
+def test_connections_names_one_per_agent_or_the_settings_to_create(tmp_path, run_script):
+    high = connection("rsi_high", "HIGH")
+    short = connection("defaults", "MEDIUM", max_tokens=2000, variability=0, request_timeout=200)
+    other = connection("other_model", "MEDIUM", model="another-model")
+    result = run_script(
+        "launchpad_agent.py",
+        "connections",
+        "--reply",
+        connection_list(tmp_path, high, short, other),
+        check=False,
+    )
+    out = result.stdout
+    assert result.returncode == 1
+    assert (
+        "HarnessProposer (reasoning high): rsi_high" in out
+        and "ChangeValidator (reasoning high): rsi_high" in out
+    )
+    assert "EpisodeObserver (reasoning medium): none fits" in out
+    assert "max tokens 2000" in out and "variability 0" in out and "request timeout 200 s" in out
+    assert "model another-model: not tested" in out
+    assert "reasoning effort Medium, model gpt-6.1-sol (OpenAI), max tokens 64000" in out
+
+    medium = connection("rsi_medium", "MEDIUM")
+    ok = run_script("launchpad_agent.py", "connections", "--reply", connection_list(tmp_path, high, medium))
+    assert "GuidelineSynthesizer (reasoning medium): rsi_medium" in ok.stdout and "Create" not in ok.stdout
+
+
+def test_check_reads_the_settings_an_agent_takes_from_its_connection(tmp_path, run_script):
+    t = template(tmp_path)
+    plain = save(
+        tmp_path,
+        "plain.json",
+        agent("ChangeValidator", PROMPT, llm={"connection_name": "c", "model": "gpt-6.1-sol"}),
+    )
+    args = ["launchpad_agent.py", "check", "--role", "change-validator", "--agent", plain, "--template", t]
+    without = run_script(*args)
+    assert "OK" in without.stdout and "pass --connections" in without.stdout
+
+    bad = connection_list(tmp_path, connection("c", "HIGH", variability=0))
+    failed = run_script(*args, "--connections", bad, check=False)
+    assert failed.returncode == 1 and "response variability 0 with reasoning on" in failed.stdout
+
+    medium = connection_list(tmp_path, connection("c", "MEDIUM"))
+    noted = run_script(*args, "--connections", medium)
+    assert "OK" in noted.stdout and "reasoning effort medium: this agent was tested at high" in noted.stdout
+
+
 def test_apply_edits_a_copy_writes_the_calls_and_refuses_a_bad_anchor(tmp_path, run_script):
     run_script(
         "launchpad_agent.py",

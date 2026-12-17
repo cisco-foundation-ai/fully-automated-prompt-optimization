@@ -8,6 +8,11 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Unreleased
 
+- `optimize-agent`: setup recommends an LLM connection for each of the four agents: two connections to
+  gpt-6.1-sol, at Medium reasoning for the Episode Observer and Guideline Synthesizer and High for the
+  Harness Proposer and Change Validator. The new `launchpad_agent.py connections` command checks a stack's
+  connections against these settings, and `check --connections` reads the settings an agent takes from its
+  connection.
 - `optimize-agent`: outcomes recorded outside the audit log are optional for a chat agent, and Claude
   shows each Episode Observer output's summary.
 - `optimize-agent`: `validate.py pick` writes each case's replay input, cutting a real case at the turn its
